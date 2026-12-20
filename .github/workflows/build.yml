@@ -1,74 +1,84 @@
-name: Build JARVIS APK
+
+name: Build JARVIS v0.2 APK
+
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'JARVIS_Android_Source(3).zip'
       - '.github/workflows/build.yml'
-      - 'app/**'
-      - 'scripts/**'
-      - '*.gradle'
+      - 'JARVIS_Android_Source(3)(1).zip'
+
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack source (phone upload mode)
+
+      - name: Verify and unpack v0.2 source
         run: |
-          if [ -f "JARVIS_Android_Source(3).zip" ]; then
-            unzip -o "JARVIS_Android_Source(3).zip" -d project
-          else
-            mkdir -p project
-            cp -r app scripts tests build.gradle settings.gradle gradle.properties project/
-          fi
+          echo "7d604d547a22090f1e77904e9607f0295e84bf9b57a7eeae48dcfce55964cd35  JARVIS_Android_Source(3)(1).zip" | sha256sum -c -
+          unzip -o "JARVIS_Android_Source(3)(1).zip" -d project
+          grep -F "versionName '0.2-voice-repair'" project/app/build.gradle
+          grep -F "Test microphone (offline)" project/app/src/main/java/com/om/jarvis/MainActivity.java
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - name: Accept Android SDK licenses
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-      - name: Configure Android SDK
-        run: |
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          
-          
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+
       - name: Install Android 16 SDK
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Run core tests and fetch offline models
+
+      - name: Run tests and fetch models
         working-directory: project
         run: |
           bash scripts/test-core.sh
           java scripts/check-syntax.java
           bash scripts/fetch-models.sh
-      - name: Compile and sign debug APK
+
+      - name: Build APK
         working-directory: project
         run: gradle --no-daemon :app:assembleDebug
-      - name: Verify APK signature, manifest and packaged models
+
+      - name: Verify APK
         run: |
           mkdir -p output
-          cp project/app/build/outputs/apk/debug/app-debug.apk output/JARVIS.apk
+          cp project/app/build/outputs/apk/debug/app-debug.apk output/JARVIS-v0.2.apk
           BT="$ANDROID_HOME/build-tools/36.0.0"
-          "$BT/apksigner" verify --verbose --print-certs output/JARVIS.apk | tee output/signature.txt
-          "$BT/aapt" dump badging output/JARVIS.apk > output/manifest.txt
+          "$BT/apksigner" verify --verbose --print-certs output/JARVIS-v0.2.apk | tee output/signature.txt
+          "$BT/aapt" dump badging output/JARVIS-v0.2.apk > output/manifest.txt
+          grep -F "versionCode='2'" output/manifest.txt
+          grep -F "versionName='0.2-voice-repair'" output/manifest.txt
           grep -F "targetSdkVersion:'36'" output/manifest.txt
           grep -F "sdkVersion:'33'" output/manifest.txt
-          unzip -Z1 output/JARVIS.apk > apk-files.txt
+          unzip -Z1 output/JARVIS-v0.2.apk > apk-files.txt
           grep -Fx 'assets/models/en/am/final.mdl' apk-files.txt
           grep -Fx 'assets/models/spk/final.ext.raw' apk-files.txt
           grep -Fx 'lib/arm64-v8a/libvosk.so' apk-files.txt
-          "$BT/zipalign" -c -P 16 -v 4 output/JARVIS.apk > output/alignment.txt
-          (cd output && sha256sum JARVIS.apk > SHA256SUMS.txt)
+          "$BT/zipalign" -c -P 16 -v 4 output/JARVIS-v0.2.apk > output/alignment.txt
+          (cd output && sha256sum JARVIS-v0.2.apk > SHA256SUMS.txt)
+
       - uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-Android16-APK
+          name: JARVIS-v0.2-Android16-APK
           path: output/
           if-no-files-found: error
           retention-days: 7
